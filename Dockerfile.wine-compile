@@ -1,0 +1,117 @@
+# ============================================================================
+# DOCKERFILE: Compilar MicroSIP no Linux com Wine + Build Tools
+# ============================================================================
+# Baseado em: Linux + Wine + Visual Studio Build Tools
+# Resultado: microsip.exe compilado e pronto para Windows
+# ============================================================================
+
+FROM debian:bookworm
+
+LABEL maintainer="MicroSIP Compiler"
+LABEL description="Compila MicroSIP para Windows usando Wine + Visual Studio Build Tools"
+
+# ============================================================================
+# 1. INSTALAR DEPENDÊNCIAS BASE
+# ============================================================================
+
+RUN apt-get update && apt-get install -y \
+    wine wine32 wine64 winetricks \
+    wget curl git \
+    xvfb xauth \
+    python3 python3-pip \
+    build-essential \
+    --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
+
+# ============================================================================
+# 2. CONFIGURAR WINE
+# ============================================================================
+
+ENV WINEPREFIX=/opt/wine64
+ENV WINEARCH=win64
+ENV DISPLAY=:99
+
+RUN mkdir -p "$WINEPREFIX" && \
+    wineboot --init && \
+    winetricks -q vcrun2019 dotnet48 mscoredll
+
+# ============================================================================
+# 3. COPIAR CÓDIGO FONTE
+# ============================================================================
+
+WORKDIR /build
+COPY MicroSIP-3.21.6-src /build/source
+COPY microsip_default.ini /build/
+
+# ============================================================================
+# 4. PREPARAR BUILD
+# ============================================================================
+
+RUN mkdir -p /opt/wine64/drive_c/Projects && \
+    cp -r /build/source /opt/wine64/drive_c/Projects/microsip
+
+# ============================================================================
+# 5. INSTALAR VISUAL STUDIO BUILD TOOLS (opcional - se já instalado)
+# ============================================================================
+
+# Se você quiser usar um container pré-compilado com VS já instalado,
+# altere a imagem base para uma que já tenha Visual Studio
+
+# ============================================================================
+# 6. SCRIPT DE COMPILAÇÃO
+# ============================================================================
+
+RUN cat > /build/compile.sh << 'SCRIPT'
+#!/bin/bash
+set -e
+
+echo "╔═══════════════════════════════════════════════════╗"
+echo "║   Compilando MicroSIP no Wine...                 ║"
+echo "╚═══════════════════════════════════════════════════╝"
+
+export WINEPREFIX=/opt/wine64
+export WINEARCH=win64
+
+# Iniciar Xvfb (display virtual)
+Xvfb :99 -screen 0 1024x768x24 &
+sleep 2
+
+# Tentar compilar com MSBuild
+echo "Procurando MSBuild..."
+MSBUILD=$(find "$WINEPREFIX/drive_c/Program Files" -name "msbuild.exe" 2>/dev/null | head -1)
+
+if [ -z "$MSBUILD" ]; then
+    echo "⚠️  MSBuild não encontrado. Tentando alternativas..."
+    
+    # Se estiver usando GitHub Actions ou Docker pré-configurado:
+    MSBUILD="C:\\Program Files\\Microsoft Visual Studio\\2022\\BuildTools\\MSBuild\\Current\\Bin\\MSBuild.exe"
+fi
+
+if [ -f "$MSBUILD" ]; then
+    wine cmd /c "cd C:\\Projects\\microsip && msbuild.exe microsip.vcxproj /p:Configuration=Release /p:Platform=Win32"
+else
+    echo "MSBuild não disponível. Você pode:"
+    echo "1. Instalar Visual Studio Build Tools manualmente"
+    echo "2. Usar GitHub Actions para compilação"
+    echo "3. Usar uma VM Windows"
+fi
+
+# Procurar pelo executável
+if find "$WINEPREFIX/drive_c/Projects/microsip" -name "microsip.exe" 2>/dev/null; then
+    cp "$(find "$WINEPREFIX/drive_c/Projects/microsip" -name "microsip.exe" | head -1)" /build/microsip.exe
+    echo "✅ microsip.exe copiado para /build/"
+else
+    echo "❌ microsip.exe não encontrado"
+fi
+
+killall Xvfb 2>/dev/null || true
+SCRIPT
+
+chmod +x /build/compile.sh
+
+# ============================================================================
+# 7. PONTO DE ENTRADA
+# ============================================================================
+
+CMD ["/build/compile.sh"]
+

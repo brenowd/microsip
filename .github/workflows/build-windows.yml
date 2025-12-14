@@ -1,0 +1,61 @@
+name: 🔨 Compilar MicroSIP para Windows
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # Permite rodar manualmente
+
+jobs:
+  build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: 📥 Checkout código
+      uses: actions/checkout@v3
+    
+    - name: 🔧 Setup MSBuild
+      uses: microsoft/setup-msbuild@v1.1
+      with:
+        msbuild-version: latest
+    
+    - name: 🏗️ Compilar MicroSIP (Release x86)
+      working-directory: ./MicroSIP-3.21.6-src
+      run: |
+        msbuild microsip.vcxproj /p:Configuration=Release /p:Platform=Win32 /m
+    
+    - name: 🔍 Procurar executável
+      id: find-exe
+      run: |
+        $exe = Get-ChildItem -Path . -Filter "microsip.exe" -Recurse | Select-Object -First 1
+        if ($exe) {
+          echo "EXE_PATH=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          echo "✅ Encontrado: $($exe.FullName)"
+        } else {
+          echo "❌ microsip.exe não encontrado"
+          Get-ChildItem -Path . -Filter "*.exe" -Recurse | Select-Object -First 10
+          exit 1
+        }
+    
+    - name: 📦 Preparar artefatos
+      run: |
+        mkdir -p artifacts
+        copy "${{ steps.find-exe.outputs.EXE_PATH }}" artifacts/microsip.exe
+        copy microsip_default.ini artifacts/microsip.ini 2>$null || echo "Arquivo .ini não encontrado"
+    
+    - name: 📤 Upload artefatos
+      uses: actions/upload-artifact@v3
+      with:
+        name: microsip-windows
+        path: artifacts/
+        retention-days: 30
+    
+    - name: 📝 Criar Release
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: artifacts/*
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+

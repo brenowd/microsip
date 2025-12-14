@@ -1,0 +1,30 @@
+# Dockerfile para compilar MicroSIP usando Wine
+# Baseado em Debian com Wine e MinGW
+
+FROM debian:bookworm
+
+# Instalar dependências
+RUN apt-get update && apt-get install -y \
+    wine wine32 wine64 \
+    mingw-w64 \
+    build-essential \
+    git \
+    curl \
+    wget \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Instalar Visual Studio Build Tools via Wine (alternativa: usar clang-cl)
+RUN dpkg --add-architecture i386 && \
+    apt-get update && \
+    apt-get install -y wine-development-staging wine-mono
+
+# Copia código-fonte
+COPY ./MicroSIP-3.21.6-src /workspace/src
+WORKDIR /workspace/src
+
+# Nota: Compilação direta via Wine é complexa
+# Melhor solução: apenas preparar o código e documentar os passos
+RUN echo "MicroSIP source copied to /workspace/src"
+
+CMD ["/bin/bash"]
